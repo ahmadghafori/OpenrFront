@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://api.openr.ir';
+const baseURL = import.meta.env.VITE_API_BASE_URL || 'https://api.openr.ir';
 export const api = axios.create({ baseURL, headers: { 'Content-Type': 'application/json' }, timeout: 60000 });
 
 let accessToken = localStorage.getItem('openr_access_token');
