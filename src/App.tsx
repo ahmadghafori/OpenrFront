@@ -183,6 +183,7 @@ export default function App() {
             <Card className="stat-card"><div className="stat-icon blue"><ApiOutlined /></div><Statistic title="مدل‌های قابل استفاده" value={models.length} /></Card>
             <Card className="stat-card"><div className="stat-icon green"><CommentOutlined /></div><Statistic title="تعداد گفتگوها" value={conversations.length} /></Card>
           </div>
+          {balanceUnavailable && <Alert type="warning" showIcon message="نمایش موجودی موقتاً در دسترس نیست؛ اما می‌توانید گفتگو را شروع کنید." style={{ marginBottom: 14 }} />}
           <div className="workspace">
             <div className="workspace-top"><div><div className="workspace-title"><span className="assistant-avatar"><RobotOutlined /></span><div><b>{activeConversation?.title || 'گفتگوی جدید'}</b><small><span className="online-dot" /> دستیار Openr آماده پاسخگویی است</small></div></div></div><Space><Button type="text" icon={<ClockCircleOutlined />} onClick={() => void loadWorkspace()} title="بروزرسانی" /><Button type="text" icon={<PlusOutlined />} onClick={createConversation}>گفتگوی جدید</Button></Space></div>
             <div className="messages-area">
