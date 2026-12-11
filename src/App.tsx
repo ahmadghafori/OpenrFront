@@ -32,6 +32,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<string>();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [balance, setBalance] = useState<Balance | null>(null);
+  const [balanceUnavailable, setBalanceUnavailable] = useState(false);
   const [selectedModel, setSelectedModel] = useState<string>();
   const [prompt, setPrompt] = useState('');
   const [sending, setSending] = useState(false);
@@ -49,14 +50,28 @@ export default function App() {
   async function loadWorkspace() {
     setLoading(true);
     try {
-      const [m, c, b] = await Promise.all([userApi.models(), userApi.conversations(), userApi.balance()]);
-      setModels(m.data); setConversations(c.data); setBalance(b.data);
+      // Chat availability must not depend on the optional wallet summary request.
+      const [m, c] = await Promise.all([userApi.models(), userApi.conversations()]);
+      setModels(m.data);
+      setConversations(c.data);
       setSelectedModel(current => current && m.data.some(x => x.id === current) ? current : m.data[0]?.id);
       if (c.data.length) {
-        const first = c.data[0]; setActiveId(current => current && c.data.some(x => x.id === current) ? current : first.id);
+        const first = c.data[0];
+        setActiveId(current => current && c.data.some(x => x.id === current) ? current : first.id);
+      } else {
+        setActiveId(undefined);
       }
-    } catch (e) { message.error('دریافت اطلاعات حساب ناموفق بود: ' + errorText(e)); }
-    finally { setLoading(false); }
+      try {
+        const b = await userApi.balance();
+        setBalance(b.data);
+        setBalanceUnavailable(false);
+      } catch {
+        setBalance(null);
+        setBalanceUnavailable(true);
+      }
+    } catch (e) {
+      message.error('دریافت مدل‌ها یا گفتگوها ناموفق بود: ' + errorText(e));
+    } finally { setLoading(false); }
   }
   async function loadMessages(id: string) {
     try { const r = await userApi.messages(id); setMessages(r.data); }
@@ -109,7 +124,7 @@ export default function App() {
         setMessages(old => [...old, data.assistantMessage]);
         setConversations(old => old.map(c => c.id === conversationId ? { ...c, updatedAtUtc: new Date().toISOString() } : c));
       }
-      void userApi.balance().then(r => setBalance(r.data)).catch(() => undefined);
+      void userApi.balance().then(r => { setBalance(r.data); setBalanceUnavailable(false); }).catch(() => setBalanceUnavailable(true));
     } catch (e) {
       setMessages(old => [...old, { id: `error-${Date.now()}`, conversationId: activeId || '', role: 'assistant', content: 'ارسال پیام با خطا مواجه شد: ' + errorText(e), createdAtUtc: new Date().toISOString() }]);
     } finally { setSending(false); }
