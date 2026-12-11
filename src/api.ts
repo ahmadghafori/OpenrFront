@@ -107,6 +107,5 @@ export const userApi = {
   createConversation: (title: string) => api.post<Conversation>('/api/chat/conversations/', { title }),
   messages: (id: string) => api.get<Message[]>(`/api/chat/conversations/${id}/messages`),
   send: (id: string, content: string, modelId: string) => api.post(`/api/chat/conversations/${id}/messages`, { content, modelId }),
-  auto: (prompt: string, authorizedModelIds: string[]) => api.post('/api/ai/auto', { prompt, authorizedModelIds }),
   balance: () => api.get<Balance>('/api/billing/balance')
 };
