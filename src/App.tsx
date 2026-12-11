@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Avatar, Button, Card, Drawer, Empty, Form, Input, Layout, Select, Space, Spin, Statistic, Tag, Typography, message } from 'antd';
 import { ApiOutlined, ArrowUpOutlined, BulbOutlined, CheckCircleFilled, ClockCircleOutlined, CommentOutlined, CreditCardOutlined, LogoutOutlined, MenuOutlined, PlusOutlined, RobotOutlined, SendOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined } from '@ant-design/icons';
-import { authApi, clearTokens, hasSession, saveTokens, userApi, type Balance, type Conversation, type Message as ChatMessage, type Model } from './api';
+import { authApi, clearTokens, hasSession, onSessionExpired, saveTokens, userApi, type Balance, type Conversation, type Message as ChatMessage, type Model } from './api';
 
 const { Sider, Content } = Layout;
 const { Text, Title, Paragraph } = Typography;
@@ -13,8 +13,11 @@ function decodeUser(token: string) {
   } catch { return { name: 'کاربر Openr', email: '' }; }
 }
 function errorText(error: unknown) {
-  const e = error as { response?: { data?: { message?: string; title?: string } }; message?: string };
-  return e.response?.data?.message || e.response?.data?.title || e.message || 'خطای نامشخص';
+  const e = error as { response?: { data?: { message?: string; title?: string; detail?: string; errors?: Record<string, string[]> } }; message?: string };
+  const validation = e.response?.data?.errors
+    ? Object.values(e.response.data.errors).flat().join(' ')
+    : '';
+  return e.response?.data?.message || e.response?.data?.detail || e.response?.data?.title || validation || e.message || 'خطای نامشخص';
 }
 function balanceValue(value: Balance | null) {
   if (!value) return '—';
@@ -77,6 +80,16 @@ export default function App() {
     try { const r = await userApi.messages(id); setMessages(r.data); }
     catch (e) { message.error('دریافت گفتگو ناموفق بود: ' + errorText(e)); }
   }
+  useEffect(() => onSessionExpired(() => {
+    setAuthenticated(false);
+    setModels([]);
+    setConversations([]);
+    setMessages([]);
+    setBalance(null);
+    setActiveId(undefined);
+    message.warning('نشست شما منقضی شده است؛ لطفاً دوباره وارد شوید.');
+  }), []);
+
   useEffect(() => {
     if (!authenticated) return;
     const token = localStorage.getItem('openr_access_token') || '';
