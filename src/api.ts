@@ -6,6 +6,7 @@ export const api = axios.create({ baseURL, headers: { 'Content-Type': 'applicati
 let accessToken = localStorage.getItem('openr_access_token');
 let refreshToken = localStorage.getItem('openr_refresh_token');
 let refreshing: Promise<string | null> | null = null;
+let sessionTouchedThisPage = false;
 
 const SESSION_EXPIRED_EVENT = 'openr:session-expired';
 const isPublicAuthRequest = (url?: string) =>
@@ -23,12 +24,14 @@ export function saveTokens(access: string, refresh: string) {
   refreshToken = refresh;
   localStorage.setItem('openr_access_token', access);
   localStorage.setItem('openr_refresh_token', refresh);
+  sessionTouchedThisPage = true;
 }
 export function clearTokens() {
   accessToken = null;
   refreshToken = null;
   localStorage.removeItem('openr_access_token');
   localStorage.removeItem('openr_refresh_token');
+  sessionTouchedThisPage = false;
 }
 export function hasSession() { return Boolean(accessToken && refreshToken); }
 export function onSessionExpired(handler: () => void) {
@@ -37,7 +40,33 @@ export function onSessionExpired(handler: () => void) {
   return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handler);
 }
 
-api.interceptors.request.use(config => {
+async function refreshSession(): Promise<string | null> {
+  if (!refreshToken) return null;
+  refreshing ??= axios.post(`${baseURL}/api/auth/refresh`, { refreshToken }, {
+    headers: { 'Content-Type': 'application/json' },
+    timeout: 30000
+  }).then(({ data }) => {
+    if (!data?.accessToken || !data?.refreshToken) throw new Error('Refresh response did not contain a token pair.');
+    saveTokens(data.accessToken, data.refreshToken);
+    return data.accessToken as string;
+  }).catch(() => {
+    notifySessionExpired();
+    return null;
+  }).finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+api.interceptors.request.use(async config => {
+  // On the first protected API call after each page visit, rotate the refresh
+  // token even if the access JWT has not expired. This makes the 24-hour window
+  // genuinely idle-based from the user's latest return to the application.
+  if (accessToken && refreshToken && !sessionTouchedThisPage && !isPublicAuthRequest(config.url)) {
+    sessionTouchedThisPage = true;
+    const token = await refreshSession();
+    if (!token) throw new axios.CanceledError('Session expired');
+    config.headers.Authorization = `Bearer ${token}`;
+    return config;
+  }
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
   return config;
 });
@@ -55,19 +84,7 @@ api.interceptors.response.use(response => response, async error => {
   }
 
   original._retried = true;
-  refreshing ??= axios.post(`${baseURL}/api/auth/refresh`, { refreshToken }, {
-    headers: { 'Content-Type': 'application/json' },
-    timeout: 30000
-  }).then(({ data }) => {
-    if (!data?.accessToken || !data?.refreshToken) throw new Error('Refresh response did not contain a token pair.');
-    saveTokens(data.accessToken, data.refreshToken);
-    return data.accessToken as string;
-  }).catch(() => {
-    notifySessionExpired();
-    return null;
-  }).finally(() => { refreshing = null; });
-
-  const token = await refreshing;
+  const token = await refreshSession();
   if (!token) return Promise.reject(error);
 
   original.headers = original.headers || {};
