@@ -122,21 +122,22 @@ export default function App() {
     const temporary: ChatMessage = { id: `tmp-${Date.now()}`, conversationId: activeId || '', role: 'user', content: text, createdAtUtc: new Date().toISOString() };
     setMessages(old => [...old, temporary]);
     try {
-      if (autoMode) {
-        const result = await userApi.auto(text, models.map(m => m.id));
-        const data = result.data;
-        setMessages(old => [...old, { id: data.operationId || `auto-${Date.now()}`, conversationId: activeId || '', role: 'assistant', content: data.answer || 'پاسخی دریافت نشد.', createdAtUtc: new Date().toISOString() }]);
-      } else {
-        let conversationId = activeId;
-        if (!conversationId) {
-          const created = await userApi.createConversation(text.slice(0, 48));
-          conversationId = created.data.id; setActiveId(conversationId); setConversations(old => [created.data, ...old]);
-        }
-        const result = await userApi.send(conversationId!, text, selectedModel!);
-        const data = result.data;
-        setMessages(old => [...old, data.assistantMessage]);
-        setConversations(old => old.map(c => c.id === conversationId ? { ...c, updatedAtUtc: new Date().toISOString() } : c));
+      // Manual mode uses the selected model. Auto uses the first model returned
+      // by /api/models, which is already filtered to this user's active entitlements.
+      // Both modes use the exact same conversation and direct-chat API path.
+      let conversationId = activeId;
+      if (!conversationId) {
+        const created = await userApi.createConversation(text.slice(0, 48));
+        conversationId = created.data.id;
+        setActiveId(conversationId);
+        setConversations(old => [created.data, ...old]);
       }
+      const modelId = autoMode ? models[0]?.id : selectedModel;
+      if (!modelId) throw new Error('هیچ مدل مجازی برای این حساب در دسترس نیست.');
+      const result = await userApi.send(conversationId, text, modelId);
+      const data = result.data;
+      setMessages(old => [...old, data.assistantMessage]);
+      setConversations(old => old.map(c => c.id === conversationId ? { ...c, updatedAtUtc: new Date().toISOString() } : c));
       void userApi.balance().then(r => { setBalance(r.data); setBalanceUnavailable(false); }).catch(() => setBalanceUnavailable(true));
     } catch (e) {
       setMessages(old => [...old, { id: `error-${Date.now()}`, conversationId: activeId || '', role: 'assistant', content: 'ارسال پیام با خطا مواجه شد: ' + errorText(e), createdAtUtc: new Date().toISOString() }]);
@@ -204,7 +205,7 @@ export default function App() {
               <div className="message-list">{messages.map(m => <div key={m.id} className={m.role === 'user' ? 'message-row user-message' : 'message-row assistant-message'}><Avatar className={m.role === 'user' ? 'message-avatar user-avatar' : 'message-avatar ai-avatar'} icon={m.role === 'user' ? <UserOutlined /> : <RobotOutlined />} /><div className="message-body"><div className="message-meta"><b>{m.role === 'user' ? 'شما' : 'Openr AI'}</b><small>{new Date(m.createdAtUtc).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })}</small></div><div className="message-bubble">{m.content}</div></div></div>)}{sending && <div className="message-row assistant-message"><Avatar className="message-avatar ai-avatar" icon={<RobotOutlined />} /><div className="message-body"><div className="message-meta"><b>Openr AI</b></div><div className="message-bubble typing"><i/><i/><i/></div></div></div>}<div ref={bottomRef} /></div>}
             </div>
             <div className="composer-wrap"><div className="composer-settings"><div className="mode-switch"><button className={autoMode ? 'mode-active' : ''} onClick={() => setAutoMode(true)}><ThunderboltOutlined /> حالت هوشمند Auto</button><button className={!autoMode ? 'mode-active' : ''} onClick={() => setAutoMode(false)}><SettingOutlined /> انتخاب مدل</button></div>{!autoMode && <Select value={selectedModel} onChange={setSelectedModel} placeholder="انتخاب مدل" className="model-select" size="small" options={models.map(m => ({ value: m.id, label: m.displayName }))} />}</div>
-              <div className="composer"><Input.TextArea value={prompt} onChange={e => setPrompt(e.target.value)} onPressEnter={e => { if (!e.shiftKey) { e.preventDefault(); void sendMessage(); } }} autoSize={{ minRows: 1, maxRows: 5 }} placeholder="پیامت رو اینجا بنویس..." disabled={!models.length || sending} /><div className="composer-actions"><span>{autoMode ? 'انتخاب خودکار بهترین مدل مجاز' : selectedModelInfo?.displayName || 'مدل انتخاب نشده'} · Shift + Enter برای خط جدید</span><Button type="primary" shape="circle" icon={<SendOutlined />} disabled={!canSend} loading={sending} onClick={sendMessage} /></div></div>
+              <div className="composer"><Input.TextArea value={prompt} onChange={e => setPrompt(e.target.value)} onPressEnter={e => { if (!e.shiftKey) { e.preventDefault(); void sendMessage(); } }} autoSize={{ minRows: 1, maxRows: 5 }} placeholder="پیامت رو اینجا بنویس..." disabled={!models.length || sending} /><div className="composer-actions"><span>{autoMode ? 'استفاده از اولین مدل مجاز' : selectedModelInfo?.displayName || 'مدل انتخاب نشده'} · Shift + Enter برای خط جدید</span><Button type="primary" shape="circle" icon={<SendOutlined />} disabled={!canSend} loading={sending} onClick={sendMessage} /></div></div>
               {!models.length && <Alert type="warning" showIcon message="در حال حاضر مدلی برای حساب شما فعال نیست. از مدیر سامانه بخواهید دسترسی مدل‌ها را بررسی کند." />}
               <div className="composer-footnote"><span><CheckCircleFilled /> گفتگوهای شما به‌صورت امن ذخیره می‌شوند</span><span>پاسخ‌های هوش مصنوعی ممکن است نیاز به بررسی داشته باشند.</span></div>
             </div>
