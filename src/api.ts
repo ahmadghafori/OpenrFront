@@ -7,32 +7,72 @@ let accessToken = localStorage.getItem('openr_access_token');
 let refreshToken = localStorage.getItem('openr_refresh_token');
 let refreshing: Promise<string | null> | null = null;
 
+const SESSION_EXPIRED_EVENT = 'openr:session-expired';
+const isPublicAuthRequest = (url?: string) =>
+  /\/api\/auth\/(login|register|refresh)(?:$|\?)/i.test(url || '');
+
+function notifySessionExpired() {
+  clearTokens();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+  }
+}
+
 export function saveTokens(access: string, refresh: string) {
-  accessToken = access; refreshToken = refresh;
+  accessToken = access;
+  refreshToken = refresh;
   localStorage.setItem('openr_access_token', access);
   localStorage.setItem('openr_refresh_token', refresh);
 }
 export function clearTokens() {
-  accessToken = null; refreshToken = null;
-  localStorage.removeItem('openr_access_token'); localStorage.removeItem('openr_refresh_token');
+  accessToken = null;
+  refreshToken = null;
+  localStorage.removeItem('openr_access_token');
+  localStorage.removeItem('openr_refresh_token');
 }
-export function hasSession() { return Boolean(accessToken); }
+export function hasSession() { return Boolean(accessToken && refreshToken); }
+export function onSessionExpired(handler: () => void) {
+  if (typeof window === 'undefined') return () => undefined;
+  window.addEventListener(SESSION_EXPIRED_EVENT, handler);
+  return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handler);
+}
 
 api.interceptors.request.use(config => {
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
   return config;
 });
+
 api.interceptors.response.use(response => response, async error => {
   const original = error.config;
-  if (error.response?.status === 401 && refreshToken && !original?._retried && !String(original?.url).includes('/api/auth/')) {
-    original._retried = true;
-    refreshing ??= axios.post(`${baseURL}/api/auth/refresh`, { refreshToken }).then(({ data }) => {
-      saveTokens(data.accessToken, data.refreshToken); return data.accessToken as string;
-    }).catch(() => { clearTokens(); return null; }).finally(() => { refreshing = null; });
-    const token = await refreshing;
-    if (token) { original.headers.Authorization = `Bearer ${token}`; return api(original); }
+  if (error.response?.status !== 401 || isPublicAuthRequest(original?.url)) {
+    return Promise.reject(error);
   }
-  return Promise.reject(error);
+
+  // A second 401 after refresh means the new credentials are not accepted.
+  if (!original || original._retried || !refreshToken) {
+    notifySessionExpired();
+    return Promise.reject(error);
+  }
+
+  original._retried = true;
+  refreshing ??= axios.post(`${baseURL}/api/auth/refresh`, { refreshToken }, {
+    headers: { 'Content-Type': 'application/json' },
+    timeout: 30000
+  }).then(({ data }) => {
+    if (!data?.accessToken || !data?.refreshToken) throw new Error('Refresh response did not contain a token pair.');
+    saveTokens(data.accessToken, data.refreshToken);
+    return data.accessToken as string;
+  }).catch(() => {
+    notifySessionExpired();
+    return null;
+  }).finally(() => { refreshing = null; });
+
+  const token = await refreshing;
+  if (!token) return Promise.reject(error);
+
+  original.headers = original.headers || {};
+  original.headers.Authorization = `Bearer ${token}`;
+  return api(original);
 });
 
 export type Model = { id: string; code: string; displayName: string; providerCode: string; contextWindow?: number; capabilities: string[]; inputPricePerMillion?: number; outputPricePerMillion?: number; currency?: string };
